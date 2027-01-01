@@ -14,12 +14,12 @@ brew install suryanox/homebrew-tap/scrap
 
 #### View
 
-[Demo](/demo/demo1.png)
+![Demo](/demo/demo1.png)
 
 #### Query
 
-[Demo](/demo/demo2.png)
+![Demo](/demo/demo2.png)
 
 #### Confirmation
 
-[Demo](/demo/demo3.png)
+![Demo](/demo/demo3.png)
