@@ -1,7 +1,7 @@
 use ratatui::Frame;
 use ratatui::layout::{Alignment, Constraint, Direction, Layout, Rect};
 use ratatui::prelude::{Line, Modifier, Span, Style};
-use ratatui::widgets::{Block, BorderType, Borders, List, ListItem, Paragraph, Scrollbar, ScrollbarOrientation, Wrap};
+use ratatui::widgets::{Block, BorderType, Borders, List, ListItem, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState, Wrap};
 use crate::app::{App, InputMode, QueryCommand};
 use crate::color::{ACCENT, BG, BORDER, BORDER_HIGHLIGHT, CYBER_PUNK, GREEN, INFO_BLUE, LAVENDER, MINT, ORANGE, SURFACE, SURFACE_BRIGHT, TEXT, TEXT_DIM};
 
@@ -162,7 +162,9 @@ fn render_file_list(f: &mut Frame, app: &mut App, area: Rect) {
         height: area.height.saturating_sub(2),
     };
 
-    f.render_stateful_widget(scrollbar, scrollbar_area, &mut app.scroll_state);
+    let mut scroll_state = ScrollbarState::new(app.current_items_count())
+        .position(app.list_state.selected().unwrap_or(0));
+    f.render_stateful_widget(scrollbar, scrollbar_area, &mut scroll_state);
 }
 
 fn render_details(f: &mut Frame, app: &App, area: Rect) {
@@ -179,8 +181,8 @@ fn render_details(f: &mut Frame, app: &App, area: Rect) {
                 Span::styled(item.item_type.label(), Style::default().fg(item.item_type.color())),
             ]),
             Line::from(vec![
-                Span::styled("   Date Modified: ", Style::default().fg(MINT)),
-                Span::styled(&item.deleted_at, Style::default().fg(LAVENDER)),
+                Span::styled("   Date Added: ", Style::default().fg(MINT)),
+                Span::styled(&item.added_at, Style::default().fg(LAVENDER)),
             ]),
             Line::from(vec![
                 Span::styled("   Size: ", Style::default().fg(MINT)),
@@ -189,7 +191,7 @@ fn render_details(f: &mut Frame, app: &App, area: Rect) {
             Line::from(vec![
                 Span::styled("   Path: ", Style::default().fg(MINT)),
                 Span::styled(
-                    &item.original_path,
+                    item.path.to_string_lossy(),
                     Style::default().fg(LAVENDER)
                 ),
             ]),
@@ -218,7 +220,14 @@ fn render_query(f: &mut Frame, app: &App, area: Rect) {
     };
 
     let is_query_mode = app.input_mode == InputMode::Query;
-    let border_color = if is_query_mode { BORDER_HIGHLIGHT } else { BORDER };
+    let is_confirming = app.input_mode == InputMode::Confirm;
+    let border_color = if is_confirming {
+        ORANGE
+    } else if is_query_mode {
+        BORDER_HIGHLIGHT
+    } else {
+        BORDER
+    };
 
     let query_block = Block::default()
         .title(Span::styled("  Query ", Style::default().fg(ACCENT)))
@@ -262,7 +271,16 @@ fn render_query(f: &mut Frame, app: &App, area: Rect) {
         ""
     };
 
-    let input_line = if app.query.is_empty() && is_query_mode {
+    let input_line = if is_confirming {
+        let (count, size) = app.pending_summary();
+        Line::from(Span::styled(
+            format!("Permanently delete {count} item(s), {}? Press y to confirm", format_bytes(size)),
+            Style::default().fg(ORANGE).add_modifier(Modifier::BOLD),
+        ))
+    } else if let Some(status) = app.status.as_ref().filter(|_| !is_query_mode) {
+        let color = if status.is_error { ORANGE } else { GREEN };
+        Line::from(Span::styled(status.text.as_str(), Style::default().fg(color)))
+    } else if app.query.is_empty() && is_query_mode {
         Line::from(vec![
             Span::styled(hint, Style::default().fg(TEXT_DIM)),
             Span::styled(cursor, Style::default().fg(ACCENT)),
@@ -272,6 +290,11 @@ fn render_query(f: &mut Frame, app: &App, area: Rect) {
     };
 
     let input = Paragraph::new(input_line);
+    // The confirmation and status messages need the full width, without the Run button.
+    if is_confirming || (!is_query_mode && app.status.is_some()) {
+        f.render_widget(input.wrap(Wrap { trim: true }), content_area);
+        return;
+    }
     f.render_widget(input, query_layout[0]);
 
     let run_button = if app.is_query_valid() {
@@ -303,6 +326,13 @@ fn render_footer(f: &mut Frame, app: &App, area: Rect) {
             Span::styled("enter", Style::default().fg(ACCENT)),
             Span::styled(" run query", Style::default().fg(TEXT_DIM)),
         ]),
+        InputMode::Confirm => Line::from(vec![
+            Span::styled(" ", Style::default()),
+            Span::styled("y", Style::default().fg(ACCENT)),
+            Span::styled(" delete permanently  ", Style::default().fg(TEXT_DIM)),
+            Span::styled("any other key", Style::default().fg(ACCENT)),
+            Span::styled(" cancel", Style::default().fg(TEXT_DIM)),
+        ]),
         InputMode::Normal => Line::from(vec![
             Span::styled(" ", Style::default()),
             Span::styled("q", Style::default().fg(ACCENT)),
@@ -333,7 +363,7 @@ fn empty_state() -> Vec<Line<'static>> {
     ]
 }
 
-fn format_bytes(bytes: u64) -> String {
+pub fn format_bytes(bytes: u64) -> String {
     let kb = 1024f64;
     let mb = kb * 1024.0;
     let gb = mb * 1024.0;

@@ -5,6 +5,7 @@ mod app;
 mod ui;
 mod scrap_yard;
 mod scrap;
+mod fsinfo;
 
 use crossterm::{
     event::{self, Event, KeyCode, KeyEventKind},
@@ -30,6 +31,10 @@ fn main() -> io::Result<()> {
         std::process::exit(1);
     }
 
+    // Scan before touching the terminal, so a problem here cannot leave it in raw mode.
+    eprintln!("scrap: scanning Trash...");
+    let app = App::new();
+
     enable_raw_mode()?;
     let mut stdout = io::stdout();
 
@@ -38,7 +43,6 @@ fn main() -> io::Result<()> {
     let backend = CrosstermBackend::new(stdout);
     let mut terminal = Terminal::new(backend)?;
 
-    let app = App::new();
     let res = run_app(&mut terminal, app);
 
     disable_raw_mode()?;
@@ -62,14 +66,14 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, mut app: App) 
                     match app.input_mode {
                         InputMode::Query => match key.code {
                             KeyCode::Esc => app.exit_query_mode(),
-                            KeyCode::Enter => {
-                                if app.is_query_valid() {
-                                    app.run_query();
-                                }
-                            }
+                            KeyCode::Enter => app.request_confirmation(),
                             KeyCode::Backspace => app.query_pop(),
                             KeyCode::Char(c) => app.query_push(c),
                             _ => {}
+                        },
+                        InputMode::Confirm => match key.code {
+                            KeyCode::Char('y') | KeyCode::Char('Y') => app.confirm_delete(),
+                            _ => app.exit_query_mode(),
                         },
                         InputMode::Normal => match key.code {
                             KeyCode::Char('q') | KeyCode::Esc => app.should_quit = true,

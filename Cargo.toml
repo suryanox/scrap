@@ -8,3 +8,4 @@ authors = ["suryanox"]
 ratatui = "0.30.0"
 crossterm = "0.29.0"
 chrono = "0.4.44"
+libc = "0.2"
